@@ -12,8 +12,8 @@ import pandas as pd
 from sentence_transformers import SentenceTransformer, util  # pip install sentence-transformers
 from rapidfuzz import process, fuzz                          # pip install rapidfuzz
 from transformers import AutoTokenizer, AutoModelForSeq2SeqLM # pip install transformers torch
-from deep_translator import GoogleTranslator                # pip install deep-translator
 from langdetect import detect                                # pip install langdetect
+from googletrans import Translator # We switch to googletrans for rich features
 
 # CONFIG & GLOBALS
 
@@ -21,8 +21,7 @@ APP_ROOT = Path(__file__).parent
 CSV_PATH = APP_ROOT / "training_data.csv"
 
 # Retriever globals
-QUESTIONS, ANSWERS, KB_EMB = [], [], None
-MODEL = None
+QUESTIONS, ANSWERS, KB_EMB, MODEL = [], [], None, None
 RETRIEVER_READY = False
 NORM_QUESTIONS = []  # normalized Qs for fuzzy search
 
@@ -31,6 +30,9 @@ FLAN_MODEL_ID = "google/flan-t5-base"
 FLAN_TOK = AutoTokenizer.from_pretrained(FLAN_MODEL_ID)
 FLAN_MDL = AutoModelForSeq2SeqLM.from_pretrained(FLAN_MODEL_ID)
 FLAN_MDL.eval()
+
+# Global Translator instance for all translation tasks and rich features
+TRANSLATOR = Translator()
 
 SYSTEM = (
     "You are AskBinti, a clear, friendly menstrual health assistant. "
@@ -171,6 +173,87 @@ def add_safety(text: str) -> str:
     tail = " ⚠️ " + "; ".join(sorted(set(alerts))) + "." if alerts else ""
     return (text + tail + " (Educational info only)").strip()
 
+def process_dictionary_query(user_q: str, original_lang: str) -> str | None:
+    """
+    Checks if the query is a simple dictionary lookup (e.g., 'define X')
+    and uses googletrans to fetch definitions, examples, and alternate translations.
+    """
+    try:
+        norm_q = user_q.lower().strip()
+        # Simple patterns to detect dictionary queries
+        match = re.search(r'(what is|what are|define|meaning of|mfano wa|maana ya)\s+(.*)', norm_q)
+        if not match:
+            return None
+
+        # Extract the key term the user is asking about
+        key_term = match.group(2).strip()
+        
+        # If the key term is just a single word or short phrase, proceed with lookup
+        if len(key_term.split()) > 4:
+            return None 
+
+        # We always translate the key term to English first for a richer lookup
+        if original_lang != 'en':
+            translation = TRANSLATOR.translate(key_term, src=original_lang, dest='en')
+            lookup_term = translation.text
+        else:
+            lookup_term = key_term
+
+        # Use the core translate method which fetches rich data
+        # Note: dest='en' is often best for dictionary data, but we use the source lang as dest 
+        # to ensure we get the full results list.
+        result = TRANSLATOR.translate(lookup_term, dest='en', src='auto')
+
+        response_parts = []
+        
+        # 1. Definitions (like the Ruby Gem's 'definitions' feature)
+        if result.extra_data and result.extra_data.get('definitions'):
+            response_parts.append(f"**Definitions for '{key_term}' ({result.src.upper()}):**")
+            for part_of_speech, definitions in result.extra_data['definitions']:
+                response_parts.append(f"*{part_of_speech.capitalize()}*")
+                for i, (definition, example, synonym) in enumerate(definitions[:3]): # Limit to 3 defs
+                    # We only include the definition text
+                    response_parts.append(f"• {definition.strip().capitalize()}")
+
+        # 2. Examples (like the Ruby Gem's 'examples' feature)
+        if result.extra_data and result.extra_data.get('examples'):
+            response_parts.append("\n**Example Usage:**")
+            for i, example in enumerate(result.extra_data['examples'][0][:2]): # Limit to 2 examples
+                response_parts.append(f"• {example.strip().capitalize()}")
+
+        # 3. Alternate Translations (like the Ruby Gem's 'alternate_translations' feature)
+        if result.extra_data and result.extra_data.get('all-translations'):
+            # The 'all-translations' is complex, but the 'extra_data.confidence' usually holds alternates
+            # We'll use the 'definitions' synonym part for alternate words if available
+            synonyms = []
+            if result.extra_data.get('definitions'):
+                for part_of_speech, definitions in result.extra_data['definitions']:
+                    for definition, example, synonym_list in definitions:
+                        if synonym_list:
+                            synonyms.extend(synonym_list)
+            
+            if synonyms:
+                unique_synonyms = sorted(list(set(synonyms)))
+                response_parts.append("\n**Alternate Words (Synonyms):**")
+                response_parts.append(", ".join(unique_synonyms[:5])) # Limit to 5 alternates
+
+        # If we successfully found rich data, format and return it
+        if len(response_parts) > 1: # More than just the header
+            final_reply = "\n".join(response_parts)
+            
+            # Translate the final reply back to Kiswahili if needed
+            if original_lang == 'sw':
+                translated_reply = TRANSLATOR.translate(final_reply, src='en', dest='sw')
+                return translated_reply.text
+                
+            return final_reply
+            
+    except Exception as e:
+        print(f"[WARN] Dictionary lookup failed: {e}")
+        return None
+        
+    return None
+
 def get_answer(user_q: str) -> str:
     """Hybrid QA: fuzzy rescue FIRST, then dense retriever, then FLAN fallback. Always add safety."""
     # Detect language
@@ -183,7 +266,7 @@ def get_answer(user_q: str) -> str:
 
     # Check for salutations first (in original language)
     salutations_en = ["hi", "hello", "hey", "good morning", "good afternoon", "good evening", "greetings", "howdy", "sup", "yo"]
-    salutations_sw = ["habari", "jambo", "hodi", "karibu", "asante", "nzuri", "sasa", "pole"]
+    salutations_sw = ["habari", "jambo", "hodi", "karibu", "asante", "nzuri", "sasa", "pole", "mambo", "shikamoo"]
     norm_q = _normalize(user_q)
     is_salutation = any(sal in norm_q for sal in salutations_en) or any(sal in norm_q for sal in salutations_sw)
     if is_salutation:
@@ -192,27 +275,37 @@ def get_answer(user_q: str) -> str:
             greeting = "Habari! Mimi ni AskBinti, msaidizi wako wa afya ya hedhi. Ninawezaje kukusaidia leo? 🌸"
         return add_safety(greeting)
 
-    # Translate if necessary
+    # --- NEW: Check for Dictionary/Rich Feature Query ---
+    dictionary_reply = process_dictionary_query(user_q, original_lang)
+    if dictionary_reply:
+        return dictionary_reply
+    # ----------------------------------------------------
+
+    # --- Core QA Logic ---
+    
+    # Translate if necessary (for QA lookup only)
+    user_q_for_qa = user_q
     if detected_lang == "sw":
         try:
-            translator = Translator()
-            user_q = translator.translate(user_q, src='sw', dest='en').text
+            translation = TRANSLATOR.translate(user_q, src='sw', dest='en')
+            user_q_for_qa = translation.text
         except:
-            pass  # Fallback to original if translation fails
+            print("[WARN] Swahili to English QA translation failed.")
+            # Fallback to original if translation fails for QA
 
     # If retriever isn't ready, go generator (allow clarifying Q)
     if not RETRIEVER_READY or MODEL is None or KB_EMB is None or not QUESTIONS:
-        ans = gen_fallback(user_q, allow_clarify=True)
+        ans = gen_fallback(user_q_for_qa, allow_clarify=True)
     else:
         # ---- 1) Fuzzy match first (handles typos like 'crampz') ----
-        fr = fuzzy_lookup(user_q)
+        fr = fuzzy_lookup(user_q_for_qa)
         if fr:
             f_idx, f_score = fr
             if f_score >= FUZZY_OK:
                 ans = ANSWERS[f_idx]
             else:
                 # ---- 2) Dense similarity (MiniLM) ----
-                query_emb = MODEL.encode(user_q, convert_to_numpy=True, normalize_embeddings=True)
+                query_emb = MODEL.encode(user_q_for_qa, convert_to_numpy=True, normalize_embeddings=True)
                 scores = util.cos_sim(query_emb, KB_EMB)[0]
                 best_idx = int(scores.argmax())
                 best_score = float(scores[best_idx])
@@ -223,30 +316,26 @@ def get_answer(user_q: str) -> str:
                     if fr and f_score >= (FUZZY_OK - 0.04):
                         ans = ANSWERS[f_idx]
                     else:
-                        ans = gen_fallback(user_q, allow_clarify=True)
+                        ans = gen_fallback(user_q_for_qa, allow_clarify=True)
                 else:
                     # Gray zone → refine closest FAQ with generator
                     base = ANSWERS[best_idx].strip()
                     ans = gen_fallback(
-                        f"Improve and condense this answer for the question '{user_q}'. "
+                        f"Improve and condense this answer for the question '{user_q_for_qa}'. "
                         f"Keep it accurate and under 80 words:\n\n{base}"
                     )
                     if not ans:
                         ans = base
 
-    # Translate back to original language if needed
+    # Translate final QA answer back to original language if needed (unless it was a greeting)
     if original_lang == "sw":
         try:
-            result = subprocess.run(
-                ['ruby', 'translator.rb', ans, 'en', 'sw'],
-                capture_output=True, text=True, cwd=APP_ROOT
-            )
-            if result.returncode == 0:
-                ans = result.stdout.strip()
-            else:
-                pass  # Fallback to English if translation fails
-        except:
-            pass  # Fallback to English if subprocess fails
+            # Only translate if the answer is not already in Swahili (like the initial greeting)
+            if not any(sw_word in ans.lower() for sw_word in ["habari", "samahani", "karibu"]):
+                translation = TRANSLATOR.translate(ans, src='en', dest='sw')
+                ans = translation.text
+        except Exception as e:
+            print(f"[WARN] English to Swahili final translation failed: {e}")
 
     return add_safety(ans)
 
