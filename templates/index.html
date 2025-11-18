@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>AskBinti • Home</title>
+
+  <style>
+    :root{
+      --ink:#2a2a2a; --muted:#6b6b6b;
+      --rose-200:#ffd3e8; --rose-400:#ff9ec6; --rose-600:#d6336c;
+      --panel:#fff7fb; --shadow:0 10px 26px rgba(214,51,108,.14);
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      color:var(--ink);
+      background:
+        radial-gradient(900px 380px at 0% 0%, #ffe7f2 0%, transparent 60%),
+        radial-gradient(700px 420px at 100% 0%, #ffd8ec 0%, transparent 60%),
+        linear-gradient(180deg, #ffffff 0%, #ffe9f3 100%);
+    }
+
+    /* navbar */
+    .navbar{
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+      padding:12px 18px; position:sticky; top:0; z-index:10;
+      background:linear-gradient(90deg, var(--rose-600), var(--rose-400));
+      color:#fff; box-shadow:0 6px 18px rgba(214,51,108,.25);
+    }
+    .brand{display:flex; align-items:center; gap:10px; font-weight:800}
+    .logo{width:22px; height:22px; border-radius:50%;
+      background:radial-gradient(circle at 30% 30%, #fff 0 35%, #ffd1e7 36% 75%, #ff9ec6 76% 100%);
+      box-shadow:0 2px 6px rgba(0,0,0,.15);
+    }
+    .nav-actions a{
+      color:#fff; text-decoration:none; font-weight:700; margin-left:14px; opacity:.95;
+    }
+    .nav-actions a:hover{opacity:1}
+
+    /* hero */
+    .hero{
+      display:grid; gap:18px; align-items:center; justify-items:center;
+      grid-template-columns: 1fr; padding:24px 14px 10px;
+      width:min(1040px, 100%); margin:0 auto;
+    }
+    .hero h1{font-size:clamp(1.6rem, 3vw, 2.1rem); margin:6px 0}
+    .hero p{color:var(--muted); margin:0 0 8px; text-align:center; max-width:60ch}
+    .cta{
+      display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin:4px 0 6px;
+    }
+    .btn{
+      appearance:none; border:0; border-radius:999px; padding:10px 16px;
+      color:#fff; font-weight:800; cursor:pointer;
+      background:linear-gradient(135deg,#ff9ec6,var(--rose-600));
+      box-shadow:var(--shadow); text-decoration:none; display:inline-block;
+    }
+    .btn.secondary{
+      background:#fff; color:var(--rose-600); border:1px solid var(--rose-200);
+    }
+
+    /* carousel (smaller images) */
+    .carousel-wrap{
+      width: fit-content;           /* shrink to content width */
+      max-width: 96vw;
+      padding: 16px 18px;           /* keeps it a bit bigger than the image */
+      background: var(--panel);
+      border: 1px solid var(--rose-200);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      margin: 6px auto 0;
+}
+
+    .carousel{
+      position: relative;
+      width: fit-content;            /* shrink to fit all images side-by-side */
+      max-width: 96vw;               /* don’t exceed viewport */
+      padding: 6px;                  /* tiny breathing room */
+      height: auto;                  /* follow image height */
+      overflow: visible;  
+    }
+    .track{
+      display: flex;
+      align-items: center;
+      gap: 12px;                     /* space between images */
+      width: auto;                   /* no long strip */
+      height: auto;
+      transform: none !important;    /* no sliding */
+      transition: none !important;   /* no animation */
+    }
+    .slide{
+      flex: 0 0 auto;                /* size to content (the image) */
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+    }
+    .slide img{
+      height: clamp(120px, 22vh, 220px);   /* **reduced size** */
+      width: auto; border-radius:12px; object-fit:cover;
+      box-shadow:0 6px 18px rgba(0,0,0,.08);
+    }
+    .dots{
+      position:absolute; left:0; right:0; bottom:8px; display:flex; gap:6px; justify-content:center;
+    }
+    .dot{width:8px; height:8px; border-radius:999px; background:#e9b2cc; border:1px solid #fff}
+    .dot.active{background:#d85b91}
+
+    /* about */
+    .about{
+      width:min(980px, 100%); margin:18px auto 40px; padding:0 14px;
+      color:#55384a;
+    }
+    .about h2{font-size:1.2rem; margin:10px 0}
+    .about p{
+      background:#fff; border:1px solid var(--rose-200); border-radius:14px;
+      padding:12px 14px; line-height:1.6; box-shadow:var(--shadow);
+    }
+
+    @media (max-width:720px){
+      .carousel{aspect-ratio: 16 / 9;}
+      .slide img{height: clamp(100px, 20vh, 160px);}
+    }
+  </style>
+</head>
+<body>
+  <header class="navbar">
+    <div class="brand"><div class="logo" aria-hidden="true"></div> AskBinti</div>
+    <nav class="nav-actions">
+      <a href="/login">Login</a>
+      <a href="/register">Register</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-copy" style="text-align:center;">
+        <h1>Bilingual Menstrual Health Chatbot</h1>
+        <p>A friendly assistant with trusted menstrual health guidance — in English and Kiswahili.</p>
+        <div class="cta">
+          <a class="btn" href="/login">Get Started</a>
+          <a class="btn secondary" href="/chat">Open Chat</a>
+        </div>
+      </div>
+
+      <!-- Slim carousel with smaller images -->
+      <div class="carousel-wrap">
+        <div class="carousel" id="carousel">
+          <div class="track" id="track">
+            <div class="slide">
+              <img src="{{ url_for('static', filename='girl_1.jpg') }}" alt="Illustration 1">
+            </div>
+            <div class="slide">
+              <img src="{{ url_for('static', filename='girl_2.jpg') }}" alt="Illustration 2">
+            </div>
+            <div class="slide">
+              <img src="{{ url_for('static', filename='girl_3.jpg') }}" alt="Illustration 3">
+            </div>
+          </div>
+          <div class="dots" id="dots">
+            <span class="dot active"></span>
+            <span class="dot"></span>
+            <span class="dot"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="about">
+      <h2>About AskBinti</h2>
+      <p>
+        Lorem ipsum dolor sit amet, consectetur adipiscing elit. Vivamus a porta lacus.
+        Vestibulum ante ipsum primis in faucibus orci luctus et ultrices posuere cubilia curae;
+        Integer convallis, mi et feugiat dignissim, lorem neque semper dui, sit amet tincidunt
+        arcu tortor a quam. Praesent sit amet massa id nibh molestie accumsan in at arcu.
+      </p>
+    </section>
+  </main>
+
+  <script>
+    // simple auto slider
+    const track = document.getElementById('track');
+    const dots  = Array.from(document.querySelectorAll('#dots .dot'));
+    let index = 0;
+
+    function go(i){
+      index = (i + 3) % 3;
+      track.style.transform = `translateX(-${index * 100}%)`;
+      dots.forEach((d, j)=> d.classList.toggle('active', j === index));
+    }
+
+    
+    // auto play
+    // setInterval(()=> go(index + 1), 1000);
+
+    // dot click (optional)
+   //dots.forEach((d, i)=> d.addEventListener('click', ()=> go(i)));
+  </script>
+</body>
+</html>

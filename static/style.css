@@ -1,0 +1,144 @@
+/* 🌸 ----------------- Global ----------------- */
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background-color: #ffe6ec;
+  color: #333;
+}
+
+/* 🌸 ----------------- Navbar ----------------- */
+.navbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: linear-gradient(90deg, #d6336c, #f78da7);
+  padding: 12px 30px;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+}
+.logo {
+  font-size: 22px;
+  font-weight: bold;
+  color: white;
+}
+.nav-links a {
+  margin-left: 20px;
+  color: white;
+  text-decoration: none;
+  font-weight: 500;
+  transition: color 0.3s;
+}
+.nav-links a:hover { color: #ffe6ec; }
+
+/* 🌸 ----------------- Hero Layout ----------------- */
+.hero {
+  max-width: 1100px;
+  margin: 28px auto;
+  padding: 0 20px;
+  display: grid;
+  grid-template-columns: 1.2fr 0.9fr;  /* text | slider */
+  gap: 28px;
+  align-items: center;
+}
+.hero-text { max-width: 620px; }
+
+/* 🛠️ remove old image block (kept here so it won't interfere) */
+.hero-illustration,
+.girl-img { display: none !important; }
+
+/* 🌸 ----------------- Carousel / Slider ----------------- */
+/* If your HTML uses .carousel-wrap, style it as a simple wrapper */
+
+
+.carousel-wrap {
+  width: fit-content;
+  max-width: 96vw;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--rose-200);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  overflow: visible; 
+  margin: 6px auto 0;
+}
+/* i have removed the the moving shadow on hover to keep it simple */
+/* Make .carousel behave the same as .slider (support both class names) */
+.slider{
+  flex: 0 0 auto;              /* shrink-wrap to image */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent; 
+}
+.carousel{
+  position: relative;
+  width: auto;
+  max-width: auto;         
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid #ffd3e8;
+  box-shadow: 0 10px 30px rgba(214, 51, 108, .15);
+  background: #fff;
+  margin-inline: auto;
+}
+
+/* Make .track behave the same as .slider-track (support both class names) */
+.slider-track,
+.track{
+  display: flex;
+  gap: 12px;              /* spacing between images */
+  width: auto;            /* not 300% */
+  height: auto;
+  transform: none !important; /* no sliding */
+  transition: none !important;
+  justify-content: center;
+  align-items: center;
+}
+
+.slide{ flex: 0 0 auto; height: auto; }
+.slide img{
+  height: clamp(120px, 20vh, 200px);
+  width: auto;
+  border-radius: 12px;
+  object-fit: cover;
+  display: block;
+  box-shadow: 0 6px 18px rgba(0,0,0,.08);
+}
+
+/* pagination dots */
+/* Hide dots since there’s no sliding now 
+.dots{
+  position: absolute;
+  inset: auto 0 10px 0;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+.dot{
+  width: 8px; height: 8px; border-radius: 999px; border: 0;
+  background: rgba(255,255,255,.7);
+  box-shadow: 0 0 0 1px rgba(0,0,0,.08);
+  cursor: pointer;
+  transition: transform .2s ease, background .2s ease;
+}
+.dot:hover{ transform: scale(1.1); }
+.dot.is-active{ background: #fff; } */
+
+.dots{ display: none; }
+
+/* 🌸 ----------------- Responsive ----------------- */
+@media (max-width: 900px){
+  .hero{
+    grid-template-columns: 1fr;     /* stack: text above slider */
+    gap: 18px;
+    text-align: center;
+  }
+  .slider,
+  .carousel,
+  .carousel-wrap{
+    max-width: 100%;
+    aspect-ratio: 16 / 9;           /* a bit wider on mobile */
+  }
+}
+@media (max-width: 768px){
+  .hero { padding: 0 16px; }
+}
