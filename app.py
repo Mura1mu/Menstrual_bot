@@ -1,7 +1,6 @@
 from pathlib import Path
 from datetime import datetime
 import re
-# Removed subprocess, using deep_translator for translation
 
 from flask import Flask, request, jsonify, render_template
 from flask_cors import CORS
@@ -13,7 +12,7 @@ from sentence_transformers import SentenceTransformer, util  # pip install sente
 from rapidfuzz import process, fuzz                          # pip install rapidfuzz
 from transformers import AutoTokenizer, AutoModelForSeq2SeqLM # pip install transformers torch
 from langdetect import detect                                # pip install langdetect
-from googletrans import Translator # We switch to googletrans for rich features
+from googletrans import Translator
 
 # CONFIG & GLOBALS
 
@@ -156,7 +155,11 @@ def gen_fallback(user_q: str, allow_clarify: bool = False) -> str:
     return ans
 
 def add_safety(text: str) -> str:
-    """Append simple red-flag guidance + disclaimer."""
+    """
+    Append simple red-flag guidance + disclaimer.
+    NOTE: The safety warning is always added in English first, then the whole 
+    response is translated later in get_answer if original_lang is 'sw'.
+    """
     lower = text.lower()
     alerts = []
     flags = {
@@ -170,8 +173,15 @@ def add_safety(text: str) -> str:
     for k, v in flags.items():
         if k in lower:
             alerts.append(v)
+    
+    # Ensure text ends with a period before appending
+    if text and not text.strip().endswith((".", "?", "!")):
+        text = text.strip() + "."
+        
     tail = " ⚠️ " + "; ".join(sorted(set(alerts))) + "." if alerts else ""
-    return (text + tail + " (Educational info only)").strip()
+    disclaimer = " (Educational info only)"
+    
+    return (text + tail + disclaimer).strip()
 
 def process_dictionary_query(user_q: str, original_lang: str) -> str | None:
     """
@@ -256,43 +266,54 @@ def process_dictionary_query(user_q: str, original_lang: str) -> str | None:
 
 def get_answer(user_q: str) -> str:
     """Hybrid QA: fuzzy rescue FIRST, then dense retriever, then FLAN fallback. Always add safety."""
-    # Detect language
+    
+    # 1. Detect Language
     try:
         detected_lang = detect(user_q)
     except:
         detected_lang = "en"  # Default to English if detection fails
 
     original_lang = detected_lang
-
-    # Check for salutations first (in original language)
+    
+    # 2. Check for Salutations
     salutations_en = ["hi", "hello", "hey", "good morning", "good afternoon", "good evening", "greetings", "howdy", "sup", "yo"]
     salutations_sw = ["habari", "jambo", "hodi", "karibu", "asante", "nzuri", "sasa", "pole", "mambo", "shikamoo"]
+    
     norm_q = _normalize(user_q)
-    is_salutation = any(sal in norm_q for sal in salutations_en) or any(sal in norm_q for sal in salutations_sw)
-    if is_salutation:
+    
+    # Check if the query contains a salutation word AND is very short (max 4 words)
+    is_salutation_word = any(sal in norm_q.split() for sal in salutations_en) or any(sal in norm_q.split() for sal in salutations_sw)
+    is_short_query = len(norm_q.split()) <= 4
+    
+    if is_salutation_word and is_short_query:
         greeting = "Hello! I'm AskBinti, your friendly menstrual health assistant. How can I help you today? 🌸"
         if original_lang == "sw":
             greeting = "Habari! Mimi ni AskBinti, msaidizi wako wa afya ya hedhi. Ninawezaje kukusaidia leo? 🌸"
-        return add_safety(greeting)
+        # Greetings are already safe and in the correct language, so we return early
+        return greeting 
 
-    # --- NEW: Check for Dictionary/Rich Feature Query ---
+    # 3. Check for Dictionary/Rich Feature Query
     dictionary_reply = process_dictionary_query(user_q, original_lang)
     if dictionary_reply:
         return dictionary_reply
-    # ----------------------------------------------------
+    # 
 
-    # --- Core QA Logic ---
+    # 4. Core QA Logic 
     
     # Translate if necessary (for QA lookup only)
     user_q_for_qa = user_q
     if detected_lang == "sw":
         try:
+            # FIX: If the query is short/generic, we still translate it for the
+            # echo check below, but we don't need a full-blown translation failure warning.
             translation = TRANSLATOR.translate(user_q, src='sw', dest='en')
             user_q_for_qa = translation.text
         except:
-            print("[WARN] Swahili to English QA translation failed.")
+            print("[WARN] Swahili to English QA translation for lookup failed.")
             # Fallback to original if translation fails for QA
 
+    ans = "" # Initialize ans before QA flow
+    
     # If retriever isn't ready, go generator (allow clarifying Q)
     if not RETRIEVER_READY or MODEL is None or KB_EMB is None or not QUESTIONS:
         ans = gen_fallback(user_q_for_qa, allow_clarify=True)
@@ -326,18 +347,40 @@ def get_answer(user_q: str) -> str:
                     )
                     if not ans:
                         ans = base
+    
+    # 5. Handle Echo/Meta-Question Failure (FIX: Prevent echoing)
+    norm_q_qa = _normalize(user_q_for_qa) # English version
+    norm_ans = _normalize(ans)            # English version
 
-    # Translate final QA answer back to original language if needed (unless it was a greeting)
+    # Generic request check based on English translation
+    # Added "i want help" and "nataka unisaidie" normalized to English as triggers
+    is_generic_request = any(phrase in norm_q_qa for phrase in ["i want you to help me", "i want help", "help me", "tell me something", "nataka unisaidie"])
+    
+    # Echo check: if the answer is >90% similar to the question AND it's a generic request or very short
+    is_echo_or_failed_answer = fuzz.ratio(norm_ans, norm_q_qa) > 90 or len(ans) < 20 # Check for repeating the question or a near-empty answer
+
+    if is_generic_request and is_echo_or_failed_answer:
+        # Provide a corrective response (in English for final translation later)
+        ans = "I'd be happy to! To give you the best information, please ask me a specific question about your menstrual cycle, cramps, PMS, or hygiene."
+
+    # 6. Add Safety & Final Translation
+    # The answer (ans) is now either the successful QA result OR the English corrective message.
+    
+    # Add safety warning (in English first)
+    final_ans_en = add_safety(ans)
+    
+    # Translate the entire final answer back to original language if needed
     if original_lang == "sw":
         try:
-            # Only translate if the answer is not already in Swahili (like the initial greeting)
-            if not any(sw_word in ans.lower() for sw_word in ["habari", "samahani", "karibu"]):
-                translation = TRANSLATOR.translate(ans, src='en', dest='sw')
-                ans = translation.text
+            translation = TRANSLATOR.translate(final_ans_en, src='en', dest='sw')
+            return translation.text
         except Exception as e:
-            print(f"[WARN] English to Swahili final translation failed: {e}")
+            print(f"[WARN] English to Swahili final translation failed: {e}. Returning English answer.")
+            return final_ans_en # Return English if translation fails
 
-    return add_safety(ans)
+    # Return the English answer if the original query was English
+    return final_ans_en
+
 
 #
 # FLASK APP & DATABASE
@@ -350,7 +393,7 @@ app.config['SQLALCHEMY_DATABASE_URI'] = "sqlite:///menstrual_bot.db"
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(app)
 
-# ------------------ Models ------------------
+# Models
 class User(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
