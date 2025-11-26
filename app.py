@@ -22,7 +22,7 @@ from translate import Translator
 # CONFIG & GLOBALS
 
 APP_ROOT = Path(__file__).parent
-CSV_PATH = APP_ROOT / "training_data.csv"
+CSV_PATH = APP_ROOT / "maindata.csv"
 
 # Retriever globals
 QUESTIONS, ANSWERS, KB_EMB, MODEL = [], [], None, None

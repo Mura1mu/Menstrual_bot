@@ -4,7 +4,7 @@ Flask-SQLAlchemy==3.1.1
 PyMySQL==1.1.2
 gunicorn==22.0.0      # Production WSGI server
 flask-cors==6.0.1      # For frontend communication
-Flask-Admin==4.3.1    # Admin interface for managing the database
+Flask-Admin==2.0.2    # Admin interface for managing the database
 
 # NLP Core
 pandas==2.3.2
