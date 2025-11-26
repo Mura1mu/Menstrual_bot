@@ -37,13 +37,99 @@
     .link{color:#fff; text-decoration:none; font-weight:700; opacity:.95}
     .link:hover{opacity:1}
 
-    /* chat container */
-    .wrap{
-      width:min(980px, 100%);
-      margin:0 auto; flex:1; display:flex; flex-direction:column; gap:14px;
-      padding:14px;
+    /* Language Toggle Button Style */
+    #langToggle {
+      background: rgba(255, 255, 255, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.4);
+      color: white;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.85rem;
+      transition: background 0.2s;
     }
+    #langToggle:hover {
+      background: rgba(255, 255, 255, 0.3);
+    }
+
+    /* LAYOUT STYLE for (Sidebar + Panel) */
+    .app-layout{
+        display: flex;
+        flex: 1; 
+        width: min(1200px, 100%);
+        margin: 0 auto;
+        padding: 14px;
+        gap: 14px;
+    }
+
+    .sidebar {
+        flex: 0 0 240px; /* Fixed width for the history panel */
+        background: var(--panel); 
+        border: 1px solid var(--rose-200);
+        border-radius: 18px;
+        box-shadow: var(--shadow);
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        overflow-y: auto;
+        min-height: min(70vh, 900px);
+    }
+    .sidebar h4 {
+        margin: 0 0 10px;
+        padding-bottom: 5px;
+        border-bottom: 1px solid var(--rose-200);
+        font-size: 1.1rem;
+        font-weight: 700;
+    }
+    #newChatBtn {
+        appearance: none;
+        border: 1px solid var(--rose-400);
+        border-radius: 8px;
+        background: var(--rose-200);
+        color: var(--rose-600);
+        padding: 8px 12px;
+        cursor: pointer;
+        font-weight: 600;
+        margin-bottom: 10px;
+    }
+    .session-link {
+        display: block;
+        padding: 8px 10px;
+        border-radius: 6px;
+        text-decoration: none;
+        color: var(--ink);
+        background: #fff;
+        font-size: 0.9em;
+        margin-bottom: 4px;
+        transition: background 0.1s ease;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .session-link:hover {
+        background: var(--rose-200);
+    }
+    .delete-session-btn {
+        font-size: 0.9em; 
+        margin-left: 8px;
+        background: none;
+        border: none;
+        cursor: pointer;
+        color: var(--rose-600);
+        opacity: 0.7;
+        padding: 0;
+    }
+    .delete-session-btn:hover {
+        opacity: 1;
+        color: #f00;
+    }
+
+    
+    /* Main Panel take remaining space */
     .panel{
+      flex: 1;
       background:var(--panel); border:1px solid var(--rose-200);
       border-radius:18px; box-shadow:var(--shadow);
       display:flex; flex-direction:column; overflow:hidden;
@@ -90,7 +176,7 @@
     }
     .textarea{
       width:100%; resize:none; min-height:44px; max-height:160px;
-      padding:12px 12px; border:1px solid var(--rose-200); border-radius:12px; font:inherit;
+      padding:12px 14px; border:1px solid var(--rose-200); border-radius:12px; font:inherit;
       outline:none; background:#fff;
       transition:border .2s ease, box-shadow .2s ease;
     }
@@ -112,8 +198,13 @@
     .chip:hover{background:#fff3f8}
 
     @media (max-width: 720px){
-      .wrap{padding:10px}
-      .messages{padding:10px}
+      .app-layout {
+        flex-direction: column; /* Stack sidebar and panel on small screens */
+      }
+      .sidebar {
+        flex: 0 0 auto;
+        min-height: auto;
+      }
     }
   </style>
 </head>
@@ -122,21 +213,26 @@
     <div class="logo" aria-hidden="true"></div>
     <div class="title">AskBinti — Chat</div>
     <div class="spacer"></div>
+    <button id="langToggle">Swahili / English</button>
     <a class="link" href="/">Home</a>
     <a class="link" href="/login" onclick="localStorage.removeItem('session_id')">Logout</a>
   </header>
 
-  <div class="wrap">
+  <div class="app-layout">
+    
+    <aside class="sidebar" id="sidebar">
+        <h4>Recent Chats</h4>
+        <button id="newChatBtn">➕ New Chat</button>
+        <div id="historyList">
+            <p style="font-size:0.9em; color:#825a6b;">Log in to see history.</p>
+        </div>
+    </aside>
+
     <section class="panel" aria-label="chat panel">
       <div class="messages" id="messages"></div>
 
-      <!-- helpful starter topics -->
       <div class="chips" id="chips">
-        <button class="chip">What causes period cramps?</button>
-        <button class="chip">Is my flow too heavy?</button>
-        <button class="chip">How do I track my cycle?</button>
-        <button class="chip">Relief for PMS mood swings?</button>
-      </div>
+        </div>
 
       <form class="composer" id="composer" autocomplete="off">
         <textarea id="input" class="textarea" rows="1" placeholder="Type your question… (Shift+Enter for new line)"></textarea>
@@ -150,23 +246,287 @@
     const input = document.getElementById('input');
     const form = document.getElementById('composer');
     const sendBtn = document.getElementById('sendBtn');
-    const chips = document.getElementById('chips');
+    const chipsContainer = document.getElementById('chips');
+    const langToggleBtn = document.getElementById('langToggle');
+    const newChatBtn = document.getElementById('newChatBtn'); // Chat button
+    const historyList = document.getElementById('historyList'); // Sidebar history container
 
-    // Ensure we have a session_id from login
-    let SESSION_ID = localStorage.getItem('session_id');
+    // Store fetched history data globally so click handlers can access it
+    let FULL_HISTORY = []; 
+    
+    const inputPlaceholder = "Type your question… (Shift+Enter for new line)";
+    const swahiliPlaceholder = "Andika swali lako… (Shift+Enter kwa mstari mpya)";
+
+    // --- Configuration and State ---
+    let SESSION_ID = localStorage.getItem('session_id'); // This is the login token
+    // NEW STATE: Tracks the session ID currently displayed/active for messaging
+    let ACTIVE_CHAT_SESSION_ID = Number(SESSION_ID); 
+    
+    let LANGUAGE_PREF = localStorage.getItem('LANGUAGE_PREF') || 'en';
+
+    const CHIPS_EN = [
+      "What causes period cramps?",
+      "What is menstruation?",
+      "How do I track my cycle?",
+      "Relief for PMS mood swings?"
+    ];
+
+    const CHIPS_SW = [
+      "Je, ninaweza kufanya mazoezi wakati wa hedhi?",
+      "Nini maana ya hedhi?",
+      "Je, ninaweza kuwa mjamzito hata kama nilipata hedhi?",
+      "Ni kawaida kutoa mabonge wakati wa hedhi?"
+    ];
+
+    // --- Core Functions ---
+
+    // Sets preference and updates UI
+    const setLanguagePref = (lang) => {
+        LANGUAGE_PREF = lang;
+        localStorage.setItem('LANGUAGE_PREF', lang);
+        updateUIForLanguage(lang);
+    };
+
+    // Updates all dynamic UI elements for the chosen language
+    const updateUIForLanguage = (lang) => {
+        // Update button text
+        langToggleBtn.textContent = lang === 'en' ? 'Swahili / Kiswahili' : 'English / Kiingereza';
+
+        // Update input placeholder text
+        input.placeholder = lang === 'en' ? inputPlaceholder : swahiliPlaceholder;
+        
+        // Dynamically create and load suggestion chips
+        chipsContainer.innerHTML = '';
+        const chipsData = lang === 'en' ? CHIPS_EN : CHIPS_SW;
+        chipsData.forEach(text => {
+            const button = document.createElement('button');
+            button.className = 'chip';
+            button.textContent = text;
+            chipsContainer.appendChild(button);
+        });
+
+        // Re-display initial greeting if the chat is empty
+        if (msgList.children.length <= 1) { 
+            msgList.innerHTML = ''; 
+            const greeting = lang === 'en'
+                ? 'Hi! I’m AskBinti 🌸\nYou can ask about cramps, cycle length, heavy flow, PMS, or hygiene. How can I help today?'
+                : 'Habari! Mimi ni AskBinti 🌸\nUnaweza kuuliza kuhusu maumivu ya tumbo, urefu wa mzunguko, damu nyingi, PMS, au usafi. Ninawezaje kukusaidia leo?';
+            addMessage(greeting, 'bot', false);
+        }
+    };
+
+    // Function to handle the actual API call for deletion
+    async function handleDeleteSession(sessionId) {
+        try {
+            const res = await fetch('/delete_history', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ 
+                    auth_session_id: Number(SESSION_ID), 
+                    session_id_to_delete: sessionId 
+                })
+            });
+            
+            const data = await res.json();
+            
+            if (res.ok) {
+                alert(`Success! Chat thread has been deleted.`);
+                
+                // Refresh the sidebar to reflect the change
+                fetchAndPopulateSidebar(); 
+                
+                // If the user deleted the session they were currently viewing, reset the main chat view
+                if (ACTIVE_CHAT_SESSION_ID === sessionId) {
+                    newChatBtn.click(); // Reset screen to fresh chat
+                }
+            } else {
+                alert(`Deletion Failed: ${data.error || 'Server error'}`);
+            }
+        } catch (err) {
+            alert('Network error during deletion. Could not reach server.');
+        }
+    }
+    
+    // History Sidebar Logic
+    
+    function loadSessionTranscript(sessionId) {
+        const sessionHistory = FULL_HISTORY.filter(query => query.session_id == sessionId);
+        
+        // 1. Set the active session ID to the one clicked for message logging
+        ACTIVE_CHAT_SESSION_ID = sessionId; 
+
+        // Clear the main chat panel
+        msgList.innerHTML = '';
+        
+        if (sessionHistory.length > 0) {
+            
+            // Display clean header based on the first query (REMOVED NUMBERING)
+            const firstQ = sessionHistory[0].user;
+            // Removed debug message (--- Conversation History: "..." ---)
+            
+            // Loop through the filtered queries and display them
+            sessionHistory.forEach(item => {
+                addMessage(item.user, 'user');
+                addMessage(item.bot, 'bot');
+            });
+            
+        } else {
+            addMessage(`Error: Could not load history for Session ID ${sessionId}.`, 'bot', false);
+        }
+        
+        // 2. Enable input fields to continue the chat
+        form.style.display = 'flex'; 
+        chipsContainer.style.display = 'flex'; 
+        
+        // 3. Chat button to act as a back button
+        newChatBtn.textContent = '← Start New Chat'; 
+        
+        // Focus the input field
+        input.focus(); 
+        scrollToEnd();
+    }
+
+    async function fetchAndPopulateSidebar() {
+        if (!SESSION_ID) {
+            historyList.innerHTML = '<p style="font-size:0.9em; color:#825a6b;">Log in to see history.</p>';
+            return;
+        }
+
+        historyList.innerHTML = '<p style="font-size:0.9em; color:#825a6b;">Loading...</p>';
+        
+        try {
+            const res = await fetch('/history', {
+                method: 'POST',
+                headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({ session_id: Number(SESSION_ID) }) 
+            });
+
+            const data = await res.json();
+            historyList.innerHTML = ''; // Clear loading message
+
+            if (res.ok && data.history && data.history.length > 0) {
+                // 1. Store the full history globally for fast filtering later
+                FULL_HISTORY = data.history;
+                
+                // 2. Group queries by session ID
+                const sessions = FULL_HISTORY.reduce((acc, query) => {
+                    const sessionId = query.session_id;
+                    if (!acc[sessionId]) {
+                        acc[sessionId] = { 
+                            sessionId: sessionId,
+                            firstQuery: query.user,
+                            count: 0
+                        };
+                    }
+                    acc[sessionId].count++;
+                    return acc;
+                }, {});
+
+                // 3. Render each session in the sidebar
+                // Sort by ID in DESCENDING order (newest first, which is what the user sees)
+                const sortedSessions = Object.values(sessions).sort((a, b) => b.sessionId - a.sessionId);
+                
+                sortedSessions.forEach((session, index) => { 
+                    const firstQueryText = session.firstQuery.substring(0, 25).trim() + '...'; 
+                    
+                    const sessionLink = document.createElement('a');
+                    // FINAL FIX: Removed numbering. Only display the message snippet.
+                    sessionLink.textContent = firstQueryText; 
+                    sessionLink.href = '#'; 
+                    sessionLink.className = 'session-link';
+                    
+                    // Container for the link and the delete button
+                    const linkContainer = document.createElement('div');
+                    linkContainer.style.display = 'flex';
+                    linkContainer.style.justifyContent = 'space-between';
+                    linkContainer.style.alignItems = 'center';
+
+                    // Delete Button Element
+                    const deleteBtn = document.createElement('button');
+                    deleteBtn.textContent = '🗑️';
+                    deleteBtn.className = 'delete-session-btn';
+                    deleteBtn.title = 'Delete this chat history';
+
+                    // Attach event listener to load the specific session transcript
+                    sessionLink.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        loadSessionTranscript(session.sessionId);
+                    });
+                    
+                    // Attach event listener to delete the session
+                    deleteBtn.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        e.stopPropagation(); // Prevents clicking the link container
+                        if (confirm(`Are you sure you want to delete this chat thread (ID: ${session.sessionId})? This action is irreversible.`)) {
+                            handleDeleteSession(session.sessionId);
+                        }
+                    });
+
+                    linkContainer.appendChild(sessionLink);
+                    linkContainer.appendChild(deleteBtn);
+                    historyList.appendChild(linkContainer);
+                });
+
+            } else {
+                historyList.innerHTML = '<p style="font-size:0.9em; color:#825a6b;">No history found.</p>';
+            }
+        } catch (err) {
+            historyList.innerHTML = '<p style="color:red; font-size:0.9em;">Error loading history.</p>';
+        }
+    }
+    
+    // New Chat Button Handler: Corrected to perform a seamless visual reset
+    newChatBtn.addEventListener('click', () => {
+        // If button says 'New Chat' (meaning currently in live session), perform seamless visual reset
+        if (newChatBtn.textContent.includes('New Chat')) {
+            // Restore the main chat view without changing the login token (The seamless reset)
+            newChatBtn.textContent = '➕ New Chat';
+            msgList.innerHTML = '';
+            updateUIForLanguage(LANGUAGE_PREF); // Restore greeting and chips
+            form.style.display = 'flex'; 
+            chipsContainer.style.display = 'flex';
+            scrollToEnd();
+
+        } else {
+            // If button says 'Start New Chat' (meaning history is being viewed), restore the live chat UI under the current session.
+            newChatBtn.textContent = '➕ New Chat';
+            msgList.innerHTML = '';
+            updateUIForLanguage(LANGUAGE_PREF); // Restore greeting and chips
+            form.style.display = 'flex'; 
+            chipsContainer.style.display = 'flex';
+            scrollToEnd();
+        }
+    });
+
+
+    // --- Initial Setup and Event Listeners ---
+    
+    // Redirect if session is missing
     if(!SESSION_ID){
-      // redirect to login if missing
       window.location.href = '/login';
     }
 
-    // Auto-grow textarea
+    // Apply language preference on page load
+    updateUIForLanguage(LANGUAGE_PREF);
+    
+    // Populate the sidebar when the page loads
+    fetchAndPopulateSidebar();
+
+
+    // Toggle button handler
+    langToggleBtn.addEventListener('click', () => {
+        const newLang = LANGUAGE_PREF === 'en' ? 'sw' : 'en';
+        setLanguagePref(newLang);
+    });
+
+    // Textarea auto-sizing function
     const autoSize = () => {
       input.style.height = 'auto';
       input.style.height = Math.min(input.scrollHeight, 160) + 'px';
     };
     input.addEventListener('input', autoSize);
 
-    // Enter to send (Shift+Enter for newline)
+    // Send on Enter (prevent on Shift+Enter)
     input.addEventListener('keydown', (e)=>{
       if(e.key === 'Enter' && !e.shiftKey){
         e.preventDefault();
@@ -174,8 +534,8 @@
       }
     });
 
-    // Suggestion chips
-    chips.addEventListener('click', (e)=>{
+    // Chip click handler
+    chipsContainer.addEventListener('click', (e)=>{
       if(e.target.classList.contains('chip')){
         input.value = e.target.textContent;
         autoSize();
@@ -183,14 +543,18 @@
       }
     });
 
-    // Utilities
+    // --- Utilities ---
     function timeNow(){
       const d = new Date();
       return d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
     }
     function scrollToEnd(){ msgList.scrollTop = msgList.scrollHeight; }
 
-    function addMessage(text, who='bot'){
+    // Adds a message bubble to the chat window
+    function addMessage(text, who='bot', isGreeting=false){
+      // Prevent adding multiple greetings
+      if(isGreeting && msgList.children.length > 0) return;
+
       const row = document.createElement('div');
       row.className = `row ${who}`;
       const avatar = document.createElement('div');
@@ -202,14 +566,16 @@
       meta.className = 'meta';
       meta.textContent = timeNow();
 
-      row.appendChild(who === 'bot' ? avatar : meta);       // bot avatar left
+      // Append elements in the correct order based on sender
+      row.appendChild(who === 'bot' ? avatar : meta);
       row.appendChild(bubble);
-      row.appendChild(who === 'user' ? avatar : meta);      // user avatar right
+      row.appendChild(who === 'user' ? avatar : meta);
       msgList.appendChild(row);
       scrollToEnd();
       return row;
     }
 
+    // Displays the "..." typing indicator
     function showTyping(){
       const row = document.createElement('div');
       row.className = 'row bot';
@@ -224,32 +590,37 @@
       return row;
     }
 
-    // Initial greeting
-    addMessage('Hi! I’m AskBinti 🌸\nYou can ask about cramps, cycle length, heavy flow, PMS, or hygiene. How can I help today?', 'bot');
+    // Add initial greeting on load (handled by updateUIForLanguage)
+    const initialGreeting = LANGUAGE_PREF === 'en'
+        ? 'Hi! I’m AskBinti 🌸\nYou can ask about cramps, cycle length, heavy flow, PMS, or hygiene. How can I help today?'
+        : 'Habari! Mimi ni AskBinti 🌸\nUnaweza kuuliza kuhusu maumivu ya tumbo, urefu wa mzunguko, damu nyingi, PMS, au usafi. Ninawezaje kukusaidia leo?';
+    addMessage(initialGreeting, 'bot', true);
 
-    // Send handler
+
+    // --- Send Handler ---
     form.addEventListener('submit', async (e)=>{
       e.preventDefault();
       const text = input.value.trim();
       if(!text) return;
 
-      // show user message
+      // Show user message and clear input
       addMessage(text, 'user');
       input.value = ''; autoSize(); input.focus();
-      chips.style.display = 'none';
+      chipsContainer.style.display = 'none';
 
-      // show typing
+      // Disable send and show typing indicator
       sendBtn.disabled = true;
       const typingRow = showTyping();
 
       try{
+        // API call to the Flask backend - NOW USES ACTIVE_CHAT_SESSION_ID
         const res = await fetch('/chat', {
           method: 'POST',
           headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ session_id: Number(SESSION_ID), message: text })
+          body: JSON.stringify({ session_id: ACTIVE_CHAT_SESSION_ID, message: text })
         });
 
-        // remove typing
+        // Remove typing indicator
         typingRow.remove();
 
         const data = await res.json().catch(()=> ({}));

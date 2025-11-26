@@ -7,12 +7,17 @@ from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 
+# --- Flask-Admin Imports ---
+from flask_admin import Admin
+from flask_admin.contrib.sqla import ModelView
+# --- End Flask-Admin Imports ---
+
 import pandas as pd
-from sentence_transformers import SentenceTransformer, util  # pip install sentence-transformers
-from rapidfuzz import process, fuzz                          # pip install rapidfuzz
-from transformers import AutoTokenizer, AutoModelForSeq2SeqLM # pip install transformers torch
-from langdetect import detect                                # pip install langdetect
-from googletrans import Translator
+from sentence_transformers import SentenceTransformer, util
+from rapidfuzz import process, fuzz
+from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+from langdetect import detect
+from translate import Translator
 
 # CONFIG & GLOBALS
 
@@ -22,7 +27,7 @@ CSV_PATH = APP_ROOT / "training_data.csv"
 # Retriever globals
 QUESTIONS, ANSWERS, KB_EMB, MODEL = [], [], None, None
 RETRIEVER_READY = False
-NORM_QUESTIONS = []  # normalized Qs for fuzzy search
+NORM_QUESTIONS = []
 
 # Generator (instruction-tuned, CPU-friendly)
 FLAN_MODEL_ID = "google/flan-t5-base"
@@ -31,7 +36,7 @@ FLAN_MDL = AutoModelForSeq2SeqLM.from_pretrained(FLAN_MODEL_ID)
 FLAN_MDL.eval()
 
 # Global Translator instance for all translation tasks and rich features
-TRANSLATOR = Translator()
+TRANSLATOR = Translator(to_lang="en")
 
 SYSTEM = (
     "You are AskBinti, a clear, friendly menstrual health assistant. "
@@ -40,9 +45,13 @@ SYSTEM = (
 )
 
 # Retrieval thresholds (tune with logs)
-HIGH_CONF = 0.72   # >= HIGH_CONF => return FAQ answer
-LOW_CONF  = 0.55   # <= LOW_CONF  => skip FAQ; use FLAN
-FUZZY_OK  = 0.78   # RapidFuzz token_set_ratio threshold (0..1)
+HIGH_CONF = 0.70   # >= HIGH_CONF => return FAQ answer
+LOW_CONF  = 0.60   # <= LOW_CONF => triggers OOS message if below
+FUZZY_OK  = 0.78
+
+# Global constants for OOS Refusal
+REFUSAL_EN = "I'm sorry, I couldn't find a relevant answer to that question. Please kindly rephrase the question using different words, or ask specifically about menstrual health, cycles, or hygiene."
+REFUSAL_SW = "Samahani, sikupata jibu linalofaa kwa swali hilo. Tafadhali uliza tena kwa kutumia maneno tofauti, au uliza hasa kuhusu afya ya hedhi, mizunguko, au usafi."
 
 
 # HELPER FUNCTIONS
@@ -171,8 +180,7 @@ def add_safety(text: str) -> str:
         "clots": "Very large clots → heavy bleeding"
     }
     for k, v in flags.items():
-        if k in lower:
-            alerts.append(v)
+        alerts.append(v)
     
     # Ensure text ends with a period before appending
     if text and not text.strip().endswith((".", "?", "!")):
@@ -186,7 +194,7 @@ def add_safety(text: str) -> str:
 def process_dictionary_query(user_q: str, original_lang: str) -> str | None:
     """
     Checks if the query is a simple dictionary lookup (e.g., 'define X')
-    and uses googletrans to fetch definitions, examples, and alternate translations.
+    and uses translate package to fetch a simple translation.
     """
     try:
         norm_q = user_q.lower().strip()
@@ -202,67 +210,27 @@ def process_dictionary_query(user_q: str, original_lang: str) -> str | None:
         if len(key_term.split()) > 4:
             return None 
 
-        # We always translate the key term to English first for a richer lookup
+        # Translate the key term to English first for a richer lookup
         if original_lang != 'en':
-            translation = TRANSLATOR.translate(key_term, src=original_lang, dest='en')
-            lookup_term = translation.text
+            translation = TRANSLATOR.translate(key_term)
+            lookup_term = translation
         else:
             lookup_term = key_term
 
-        # Use the core translate method which fetches rich data
-        # Note: dest='en' is often best for dictionary data, but we use the source lang as dest 
-        # to ensure we get the full results list.
-        result = TRANSLATOR.translate(lookup_term, dest='en', src='auto')
-
-        response_parts = []
-        
-        # 1. Definitions (like the Ruby Gem's 'definitions' feature)
-        if result.extra_data and result.extra_data.get('definitions'):
-            response_parts.append(f"**Definitions for '{key_term}' ({result.src.upper()}):**")
-            for part_of_speech, definitions in result.extra_data['definitions']:
-                response_parts.append(f"*{part_of_speech.capitalize()}*")
-                for i, (definition, example, synonym) in enumerate(definitions[:3]): # Limit to 3 defs
-                    # We only include the definition text
-                    response_parts.append(f"• {definition.strip().capitalize()}")
-
-        # 2. Examples (like the Ruby Gem's 'examples' feature)
-        if result.extra_data and result.extra_data.get('examples'):
-            response_parts.append("\n**Example Usage:**")
-            for i, example in enumerate(result.extra_data['examples'][0][:2]): # Limit to 2 examples
-                response_parts.append(f"• {example.strip().capitalize()}")
-
-        # 3. Alternate Translations (like the Ruby Gem's 'alternate_translations' feature)
-        if result.extra_data and result.extra_data.get('all-translations'):
-            # The 'all-translations' is complex, but the 'extra_data.confidence' usually holds alternates
-            # We'll use the 'definitions' synonym part for alternate words if available
-            synonyms = []
-            if result.extra_data.get('definitions'):
-                for part_of_speech, definitions in result.extra_data['definitions']:
-                    for definition, example, synonym_list in definitions:
-                        if synonym_list:
-                            synonyms.extend(synonym_list)
-            
-            if synonyms:
-                unique_synonyms = sorted(list(set(synonyms)))
-                response_parts.append("\n**Alternate Words (Synonyms):**")
-                response_parts.append(", ".join(unique_synonyms[:5])) # Limit to 5 alternates
-
-        # If we successfully found rich data, format and return it
-        if len(response_parts) > 1: # More than just the header
-            final_reply = "\n".join(response_parts)
-            
-            # Translate the final reply back to Kiswahili if needed
+        try:
+            translation = TRANSLATOR.translate(lookup_term)
+            response_parts = [f"**Translation of '{key_term}':**", translation]
+            # For Kiswahili, if original lang is 'sw', and we want to translate back, do simple reversal
             if original_lang == 'sw':
-                translated_reply = TRANSLATOR.translate(final_reply, src='en', dest='sw')
-                return translated_reply.text
-                
-            return final_reply
-            
+                back_translation = Translator(to_lang="sw").translate("Translation of '{}'".format(translation))
+                response_parts.append(f"**Back translation:** {back_translation}")
+            return "\n".join(response_parts)
+        except Exception as e:
+            print(f"[WARN] Dictionary lookup failed: {e}")
+            return None
     except Exception as e:
-        print(f"[WARN] Dictionary lookup failed: {e}")
+        print(f"[WARN] Dictionary lookup failed outer: {e}")
         return None
-        
-    return None
 
 def get_answer(user_q: str) -> str:
     """Hybrid QA: fuzzy rescue FIRST, then dense retriever, then FLAN fallback. Always add safety."""
@@ -296,18 +264,18 @@ def get_answer(user_q: str) -> str:
     dictionary_reply = process_dictionary_query(user_q, original_lang)
     if dictionary_reply:
         return dictionary_reply
-    # 
-
+    
     # 4. Core QA Logic 
     
     # Translate if necessary (for QA lookup only)
     user_q_for_qa = user_q
     if detected_lang == "sw":
         try:
-            # FIX: If the query is short/generic, we still translate it for the
-            # echo check below, but we don't need a full-blown translation failure warning.
-            translation = TRANSLATOR.translate(user_q, src='sw', dest='en')
-            user_q_for_qa = translation.text
+            # For Swahili, translate to English for QA lookup
+            if detected_lang == "sw":
+                user_q_for_qa = Translator(to_lang="en").translate(user_q)
+            else:
+                user_q_for_qa = user_q
         except:
             print("[WARN] Swahili to English QA translation for lookup failed.")
             # Fallback to original if translation fails for QA
@@ -318,14 +286,14 @@ def get_answer(user_q: str) -> str:
     if not RETRIEVER_READY or MODEL is None or KB_EMB is None or not QUESTIONS:
         ans = gen_fallback(user_q_for_qa, allow_clarify=True)
     else:
-        # ---- 1) Fuzzy match first (handles typos like 'crampz') ----
+        # 1) Fuzzy match first (handles typos like 'crampz')
         fr = fuzzy_lookup(user_q_for_qa)
         if fr:
             f_idx, f_score = fr
             if f_score >= FUZZY_OK:
                 ans = ANSWERS[f_idx]
             else:
-                # ---- 2) Dense similarity (MiniLM) ----
+                # 2) Dense similarity (MiniLM)
                 query_emb = MODEL.encode(user_q_for_qa, convert_to_numpy=True, normalize_embeddings=True)
                 scores = util.cos_sim(query_emb, KB_EMB)[0]
                 best_idx = int(scores.argmax())
@@ -334,12 +302,12 @@ def get_answer(user_q: str) -> str:
                 if best_score >= HIGH_CONF:
                     ans = ANSWERS[best_idx]
                 elif best_score <= LOW_CONF:
-                    if fr and f_score >= (FUZZY_OK - 0.04):
-                        ans = ANSWERS[f_idx]
-                    else:
-                        ans = gen_fallback(user_q_for_qa, allow_clarify=True)
+                    # OOS CHECK: Score below LOW_CONF means failure.
+                    # Clear ans to trigger the final polite refusal block.
+                    ans = "" # Clear ans to trigger the final OOS check
+
                 else:
-                    # Gray zone → refine closest FAQ with generator
+                    # Gray zone → refine closest FAQ with generator (Score between LOW_CONF and HIGH_CONF)
                     base = ANSWERS[best_idx].strip()
                     ans = gen_fallback(
                         f"Improve and condense this answer for the question '{user_q_for_qa}'. "
@@ -348,37 +316,46 @@ def get_answer(user_q: str) -> str:
                     if not ans:
                         ans = base
     
-    # 5. Handle Echo/Meta-Question Failure (FIX: Prevent echoing)
+    # 5. Handle Echo/Meta-Question Failure and FINAL OOS CHECK
+    
+    # FINAL OOS CHECK: If ans is empty (because the score was too low/OOS), provide polite refusal.
+    if not ans:
+        # Use the pre-translated refusal based on the original input language
+        if original_lang == "sw":
+            ans = REFUSAL_SW 
+        else:
+            ans = REFUSAL_EN 
+
     norm_q_qa = _normalize(user_q_for_qa) # English version
     norm_ans = _normalize(ans)            # English version
 
     # Generic request check based on English translation
-    # Added "i want help" and "nataka unisaidie" normalized to English as triggers
     is_generic_request = any(phrase in norm_q_qa for phrase in ["i want you to help me", "i want help", "help me", "tell me something", "nataka unisaidie"])
     
     # Echo check: if the answer is >90% similar to the question AND it's a generic request or very short
-    is_echo_or_failed_answer = fuzz.ratio(norm_ans, norm_q_qa) > 90 or len(ans) < 20 # Check for repeating the question or a near-empty answer
+    is_echo_or_failed_answer = fuzz.ratio(norm_ans, norm_q_qa) > 90 or len(ans) < 20
 
     if is_generic_request and is_echo_or_failed_answer:
-        # Provide a corrective response (in English for final translation later)
+        # Provide a corrective response in English for final translation later
         ans = "I'd be happy to! To give you the best information, please ask me a specific question about your menstrual cycle, cramps, PMS, or hygiene."
 
     # 6. Add Safety & Final Translation
-    # The answer (ans) is now either the successful QA result OR the English corrective message.
-    
-    # Add safety warning (in English first)
     final_ans_en = add_safety(ans)
     
-    # Translate the entire final answer back to original language if needed
+    # Translate final answer back if needed
     if original_lang == "sw":
+        # Check if the answer is the custom Swahili refusal (to avoid double translation)
+        if final_ans_en == add_safety(ans) and ans == REFUSAL_SW:
+            # If it's the pre-translated refusal, return it immediately after adding safety text
+            return final_ans_en 
+        
         try:
-            translation = TRANSLATOR.translate(final_ans_en, src='en', dest='sw')
-            return translation.text
+            translation = Translator(to_lang="sw").translate(final_ans_en)
+            return translation
         except Exception as e:
             print(f"[WARN] English to Swahili final translation failed: {e}. Returning English answer.")
-            return final_ans_en # Return English if translation fails
+            return final_ans_en
 
-    # Return the English answer if the original query was English
     return final_ans_en
 
 
@@ -392,6 +369,18 @@ CORS(app, resources={r"/*": {"origins": "*"}})
 app.config['SQLALCHEMY_DATABASE_URI'] = "sqlite:///menstrual_bot.db"
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(app)
+
+# --- Flask-Admin Classes ---
+class UserModelView(ModelView):
+    # Hide the password hash from direct viewing for security
+    column_exclude_list = ('password_hash',)
+    column_searchable_list = ('username', 'email',)
+    column_filters = ('username', 'email',)
+
+class QueryModelView(ModelView):
+    column_list = ('id', 'session_id', 'user_input', 'bot_response', 'timestamp')
+    column_filters = ('session_id', 'timestamp',)
+    column_searchable_list = ('user_input', 'bot_response')
 
 # Models
 class User(db.Model):
@@ -424,7 +413,113 @@ class Query(db.Model):
     session = db.relationship("Session", backref="queries")
 
 
+# Flask-Admin Initialization
+admin = Admin(app, name='AskBinti Admin Panel') # Corrected: template_mode removed
+
+# Register Admin Views (Must be done AFTER models are defined)
+admin.add_view(UserModelView(User, db.session, name='Users'))
+admin.add_view(QueryModelView(Query, db.session, name='Conversations'))
+admin.add_view(ModelView(Session, db.session, name='Sessions'))
+# End Flask-Admin Initialization
+
+
 # ROUTES
+
+# Route for History Feature
+@app.post("/history")
+def get_history():
+    """Fetches all query logs for a user, regardless of session."""
+    data = request.get_json(force=True, silent=True) or {}
+    session_id = data.get("session_id")
+
+    if not session_id:
+        return jsonify({"error": "Session ID required"}), 400
+
+    try:
+        # 1. Find the user_id associated with the current session
+        current_session = db.session.get(Session, session_id)
+        if not current_session:
+            return jsonify({"error": "Invalid or expired session"}), 401
+
+        user_id = current_session.user_id
+
+        # 2. Query ALL records from the Query table belonging to this user
+        history_records = db.session.scalars(
+            db.select(Query)
+            .join(Session)
+            .where(Session.user_id == user_id)
+            .order_by(Query.timestamp.asc()) # Order chronologically
+        ).all()
+
+        # 3. Format the data for JSON response
+        history_data = [
+            {
+                "user": record.user_input,
+                "bot": record.bot_response,
+                "session_id": record.session_id, 
+                "timestamp": record.timestamp.strftime("%Y-%m-%d %H:%M:%S")
+            }
+            for record in history_records
+        ]
+        
+        return jsonify({"history": history_data}), 200
+
+    except Exception as e:
+        print(f"[ERROR] Failed to fetch history: {e}")
+        return jsonify({"error": "Internal server error fetching history."}), 500
+# End of History Route 
+
+# Route for Deleting History 
+@app.post("/delete_history")
+def delete_history():
+    """Deletes all query logs associated with a specific session ID, verified against the user."""
+    data = request.get_json(force=True, silent=True) or {}
+    
+    # The user's logged-in session ID (authentication token)
+    auth_session_id = data.get("auth_session_id") 
+    # The specific chat thread ID to be deleted
+    session_id_to_delete = data.get("session_id_to_delete")
+
+    if not auth_session_id or not session_id_to_delete:
+        return jsonify({"error": "Authentication and target session IDs required"}), 400
+    
+    # 1. VERIFY USER IDENTITY
+    current_session = db.session.get(Session, auth_session_id)
+    if not current_session:
+        return jsonify({"error": "Invalid login session"}), 401
+    
+    user_id = current_session.user_id
+
+    try:
+        # 2. DELETE QUERIES: Delete records ONLY if they belong to the session thread ID AND that session belongs to the current user.
+        deleted_queries = db.session.execute(
+            db.delete(Query)
+            .where(Query.session_id == session_id_to_delete)
+            .where(Query.session.has(Session.user_id == user_id))
+        ).rowcount
+        
+        # 3. DELETE SESSION: Delete the Session record itself ONLY if it matches the thread ID AND belongs to the current user.
+        deleted_session = db.session.execute(
+            db.delete(Session)
+            .where(Session.id == session_id_to_delete)
+            .where(Session.user_id == user_id)
+        ).rowcount
+        
+        db.session.commit()
+        
+        if deleted_queries > 0 or deleted_session > 0:
+            return jsonify({
+                "message": f"Successfully deleted chat thread {session_id_to_delete}",
+                "queries_deleted": deleted_queries
+            }), 200
+        else:
+            return jsonify({"error": "Thread not found or permission denied"}), 404
+
+    except Exception as e:
+        db.session.rollback()
+        print(f"[ERROR] Failed to delete history: {e}")
+        return jsonify({"error": "Internal server error during deletion."}), 500
+# End of Delete Route ---
 
 
 @app.get("/")
@@ -492,7 +587,7 @@ def chat():
     user_msg = (data.get("message") or "").strip()
 
     if not session_id or not user_msg:
-        return jsonify(error="Missing session_id or message"), 400
+        return jsonify({"error": "Missing session_id or message"}), 400
 
     bot_reply = get_answer(user_msg)
 
