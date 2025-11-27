@@ -2,15 +2,15 @@ from pathlib import Path
 from datetime import datetime
 import re
 
-from flask import Flask, request, jsonify, render_template
+from flask import Flask, request, jsonify, render_template, redirect
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
+from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 
-# --- Flask-Admin Imports ---
 from flask_admin import Admin
 from flask_admin.contrib.sqla import ModelView
-# --- End Flask-Admin Imports ---
+from admin import create_admin, setup_admin_routes
 
 import pandas as pd
 from sentence_transformers import SentenceTransformer, util
@@ -52,7 +52,6 @@ FUZZY_OK  = 0.78
 # Global constants for OOS Refusal
 REFUSAL_EN = "I'm sorry, I couldn't find a relevant answer to that question. Please kindly rephrase the question using different words, or ask specifically about menstrual health, cycles, or hygiene."
 REFUSAL_SW = "Samahani, sikupata jibu linalofaa kwa swali hilo. Tafadhali uliza tena kwa kutumia maneno tofauti, au uliza hasa kuhusu afya ya hedhi, mizunguko, au usafi."
-
 
 # HELPER FUNCTIONS
 
@@ -281,7 +280,7 @@ def get_answer(user_q: str) -> str:
             # Fallback to original if translation fails for QA
 
     ans = "" # Initialize ans before QA flow
-    
+
     # If retriever isn't ready, go generator (allow clarifying Q)
     if not RETRIEVER_READY or MODEL is None or KB_EMB is None or not QUESTIONS:
         ans = gen_fallback(user_q_for_qa, allow_clarify=True)
@@ -358,11 +357,11 @@ def get_answer(user_q: str) -> str:
 
     return final_ans_en
 
-
 #
 # FLASK APP & DATABASE
 
 app = Flask(__name__)
+app.config['SECRET_KEY'] = 'your-secret-key-here'  # Add secret key for sessions
 CORS(app, resources={r"/*": {"origins": "*"}})
 
 # DB config
@@ -370,24 +369,22 @@ app.config['SQLALCHEMY_DATABASE_URI'] = "sqlite:///menstrual_bot.db"
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(app)
 
-# --- Flask-Admin Classes ---
-class UserModelView(ModelView):
-    # Hide the password hash from direct viewing for security
-    column_exclude_list = ('password_hash',)
-    column_searchable_list = ('username', 'email',)
-    column_filters = ('username', 'email',)
+# Initialize Flask-Login
+login_manager = LoginManager()
+login_manager.init_app(app)
+login_manager.login_view = 'admin_login_page'
 
-class QueryModelView(ModelView):
-    column_list = ('id', 'session_id', 'user_input', 'bot_response', 'timestamp')
-    column_filters = ('session_id', 'timestamp',)
-    column_searchable_list = ('user_input', 'bot_response')
+@login_manager.user_loader
+def load_user(user_id):
+    return User.query.get(int(user_id))
 
 # Models
-class User(db.Model):
+class User(db.Model, UserMixin):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False)
     email = db.Column(db.String(120), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
+    is_admin = db.Column(db.Boolean, default=False)
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -412,16 +409,20 @@ class Query(db.Model):
 
     session = db.relationship("Session", backref="queries")
 
+class Feedback(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    session_id = db.Column(db.Integer, db.ForeignKey("session.id"), nullable=False)
+    rating = db.Column(db.Integer, nullable=False)  # 1-5 stars
+    comment = db.Column(db.Text, nullable=True)
+    timestamp = db.Column(db.DateTime, default=datetime.utcnow)
 
-# Flask-Admin Initialization
-admin = Admin(app, name='AskBinti Admin Panel') # Corrected: template_mode removed
+    user = db.relationship("User", backref="feedbacks")
+    session = db.relationship("Session", backref="feedbacks")
 
-# Register Admin Views (Must be done AFTER models are defined)
-admin.add_view(UserModelView(User, db.session, name='Users'))
-admin.add_view(QueryModelView(Query, db.session, name='Conversations'))
-admin.add_view(ModelView(Session, db.session, name='Sessions'))
-# End Flask-Admin Initialization
-
+# Initialize admin
+admin = create_admin(app, db, User, Session, Query, Feedback)
+setup_admin_routes(app, db, Session, Feedback)
 
 # ROUTES
 
@@ -521,7 +522,6 @@ def delete_history():
         return jsonify({"error": "Internal server error during deletion."}), 500
 # End of Delete Route ---
 
-
 @app.get("/")
 def home():
     return render_template("index.html")
@@ -537,6 +537,10 @@ def register_page():
 @app.get("/chat")
 def chat_page():
     return render_template("chat.html")
+
+@app.get("/feedback")
+def feedback_page():
+    return render_template("feedback.html")
 
 @app.get("/logout")
 def logout_page():
@@ -597,6 +601,63 @@ def chat():
 
     return jsonify(reply=bot_reply, query_id=q.id), 200
 
+@app.post("/feedback")
+def submit_feedback():
+    data = request.get_json(force=True, silent=True) or {}
+    session_id = data.get("session_id")
+    rating = data.get("rating")
+    comment = (data.get("comment") or "").strip()
+
+    if not session_id or not isinstance(rating, int) or rating < 1 or rating > 5:
+        return jsonify({"error": "Invalid data"}), 400
+
+    current_session = db.session.get(Session, session_id)
+    if not current_session:
+        return jsonify({"error": "Invalid session"}), 401
+
+    feedback = Feedback(
+        user_id=current_session.user_id,
+        session_id=session_id,
+        rating=rating,
+        comment=comment
+    )
+    db.session.add(feedback)
+    db.session.commit()
+    return jsonify({"message": "Feedback submitted successfully"}), 200
+
+@app.get("/admin/login")
+def admin_login_page():
+    return render_template("admin_login.html")
+
+@app.post("/admin/login")
+def admin_login():
+    username = request.form.get("username")
+    password = request.form.get("password")
+    email = request.form.get("email")
+
+    user = User.query.filter_by(username=username, email=email).first()
+    if user and user.check_password(password) and user.is_admin:
+        login_user(user)
+        return redirect("/admin")
+    return render_template("admin_login.html", error="Invalid credentials or not an admin")
+
+@app.get("/admin/logout")
+@login_required
+def admin_logout():
+    logout_user()
+    return redirect("/admin/login")
+
+@app.get("/create_admin")
+def create_admin():
+    # For development/testing: create an admin user
+    admin_user = User.query.filter_by(username="Muraimu").first()
+    if not admin_user:
+        admin_user = User(username="Muraimu", email="muraimu.hw@gmail.com", is_admin=True)
+        admin_user.set_password("Waruguru@01")
+        db.session.add(admin_user)
+        db.session.commit()
+        return "Admin user created: username=Muraimu, email=muraimu.hw@gmail.com, password=Waruguru@01"
+    return "Admin user already exists"
 
 # ENTRY POINT
 

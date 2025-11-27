@@ -1,0 +1,22 @@
+{% extends 'admin/master.html' %}
+
+{% block body %}
+<div class="container">
+    <h1>System Settings</h1>
+    <form method="post" action="{{ url_for('settings.update') }}">
+        <div class="form-group">
+            <label for="bot_name">Bot Name</label>
+            <input type="text" class="form-control" id="bot_name" name="bot_name" value="{{ settings.bot_name }}" required>
+        </div>
+        <div class="form-group">
+            <label for="max_response_length">Max Response Length</label>
+            <input type="number" class="form-control" id="max_response_length" name="max_response_length" value="{{ settings.max_response_length }}" required>
+        </div>
+        <div class="form-group">
+            <label for="similarity_threshold">Similarity Threshold</label>
+            <input type="number" step="0.1" class="form-control" id="similarity_threshold" name="similarity_threshold" value="{{ settings.similarity_threshold }}" required>
+        </div>
+        <button type="submit" class="btn btn-primary">Update Settings</button>
+    </form>
+</div>
+{% endblock %}

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>AskBinti • Admin Login</title>
+
+  <style>
+    :root{
+      --bg:#fff0f7; --panel:#fff7fb; --card:#ffffff;
+      --rose-200:#ffd3e8; --rose-400:#ff9ec6; --rose-600:#d6336c;
+      --ink:#2a2a2a; --muted:#6b6b6b; --shadow:0 14px 36px rgba(214,51,108,.18);
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      color:var(--ink); background:
+        radial-gradient(1100px 400px at 0% 0%, #ffe7f2 0%, transparent 60%),
+        radial-gradient(900px 500px at 100% 0%, #ffd8ec 0%, transparent 60%),
+        linear-gradient(180deg, #ffffff 0%, #ffe9f3 100%);
+      min-height:100dvh; display:flex; align-items:center; justify-content:center; padding:20px;
+    }
+
+    .container{
+      background:var(--card); border-radius:24px; padding:40px; max-width:400px; width:100%;
+      box-shadow:var(--shadow); border:1px solid var(--rose-200);
+    }
+
+    .logo{
+      width:60px; height:60px; border-radius:50%; margin:0 auto 20px;
+      background:radial-gradient(circle at 30% 30%, #fff 0 35%, #ffd1e7 36% 75%, #ff9ec6 76% 100%);
+      box-shadow:0 6px 20px rgba(214,51,108,.3);
+    }
+
+    h1{
+      text-align:center; color:var(--rose-600); font-size:clamp(1.5rem, 4vw, 2rem);
+      font-weight:800; margin:0 0 8px; letter-spacing:-0.02em;
+    }
+
+    .subtitle{
+      text-align:center; color:var(--muted); margin:0 0 32px; font-size:1.1rem;
+      line-height:1.5;
+    }
+
+    form{
+      display:flex; flex-direction:column; gap:16px;
+    }
+
+    .form-group{
+      display:flex; flex-direction:column;
+    }
+
+    label{
+      font-weight:600; margin-bottom:4px; color:var(--ink);
+    }
+
+    input{
+      padding:12px 16px; border:2px solid var(--rose-200); border-radius:12px;
+      font-family:inherit; font-size:1rem; background:var(--panel);
+      transition:border-color .2s ease;
+    }
+
+    input:focus{
+      outline:none; border-color:var(--rose-400);
+    }
+
+    .btn{
+      padding:14px 28px; border-radius:12px; font-weight:700; font-size:1rem;
+      cursor:pointer; border:0; transition:all .2s ease; min-height:52px;
+      background:linear-gradient(135deg, var(--rose-600), var(--rose-400));
+      color:#fff; box-shadow:0 8px 24px rgba(214,51,108,.3);
+    }
+
+    .btn:hover{transform:translateY(-2px); box-shadow:0 12px 32px rgba(214,51,108,.4);}
+
+    .error{
+      color:#d6336c; text-align:center; margin-top:16px; font-weight:600;
+    }
+
+    @media (max-width: 480px){
+      .container{padding:28px 20px;}
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <div class="logo" aria-hidden="true"></div>
+
+    <h1>Admin Login</h1>
+    <p class="subtitle">Enter your credentials to access the admin dashboard.</p>
+
+    <form method="post">
+      <div class="form-group">
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" required>
+      </div>
+
+      <div class="form-group">
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" required>
+      </div>
+
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" required>
+      </div>
+
+      <button type="submit" class="btn">Login</button>
+    </form>
+
+    {% if error %}
+      <div class="error">{{ error }}</div>
+    {% endif %}
+  </main>
+</body>
+</html>

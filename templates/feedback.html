@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>AskBinti • Feedback</title>
+
+  <style>
+    :root{
+      --bg:#fff0f7; --panel:#fff7fb; --card:#ffffff;
+      --rose-200:#ffd3e8; --rose-400:#ff9ec6; --rose-600:#d6336c;
+      --ink:#2a2a2a; --muted:#6b6b6b; --shadow:0 14px 36px rgba(214,51,108,.18);
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      color:var(--ink); background:
+        radial-gradient(1100px 400px at 0% 0%, #ffe7f2 0%, transparent 60%),
+        radial-gradient(900px 500px at 100% 0%, #ffd8ec 0%, transparent 60%),
+        linear-gradient(180deg, #ffffff 0%, #ffe9f3 100%);
+      min-height:100dvh; display:flex; flex-direction:column;
+    }
+
+    /* header */
+    .topbar{
+      position:sticky; top:0; z-index:10;
+      background:linear-gradient(90deg, var(--rose-600), var(--rose-400));
+      color:#fff; padding:12px 16px; display:flex; align-items:center; gap:12px;
+      box-shadow:0 6px 18px rgba(214,51,108,.25);
+    }
+    .logo{width:26px;height:26px;border-radius:50%;
+      background:radial-gradient(circle at 30% 30%, #fff 0 35%, #ffd1e7 36% 75%, #ff9ec6 76% 100%);
+      box-shadow:0 3px 8px rgba(0,0,0,.15);
+    }
+    .title{font-weight:800; letter-spacing:.2px}
+    .spacer{flex:1}
+    .link{color:#fff; text-decoration:none; font-weight:700; opacity:.95}
+    .link:hover{opacity:1}
+
+    /* main content */
+    .main{
+      flex:1; display:flex; align-items:center; justify-content:center; padding:20px;
+    }
+    .card{
+      background:var(--panel); border:1px solid var(--rose-200); border-radius:18px;
+      box-shadow:var(--shadow); padding:32px; max-width:500px; width:100%;
+      text-align:center;
+    }
+    .card h2{margin-top:0; color:var(--rose-600)}
+    .card p{margin:16px 0; color:var(--rose-400)}
+
+    /* stars */
+    .stars{display:flex; gap:8px; justify-content:center; margin:24px 0}
+    .star{font-size:2.5em; cursor:pointer; color:#ddd; transition:color .2s}
+    .star.active, .star:hover{color:var(--rose-400)}
+    .star:hover ~ .star:not(.hover){color:#ddd}
+
+    /* textarea */
+    textarea{
+      width:100%; border:1px solid var(--rose-200); border-radius:8px; padding:12px;
+      font-family:inherit; font-size:16px; resize:vertical; min-height:80px;
+      margin:16px 0; background-color: var(--bg);
+    }
+    textarea:focus{outline:none; border-color:var(--rose-400)}
+
+    /* button */
+    .btn{
+      background:var(--rose-600); color:#fff; border:none; border-radius:8px;
+      padding:12px 24px; font-weight:600; cursor:pointer; transition:background .2s;
+    }
+    .btn:hover{background:var(--rose-400)}
+    .btn:disabled{background:#ccc; cursor:not-allowed}
+
+    /* message */
+    .message{margin-top:16px; font-weight:600}
+    .success{color:#28a745}
+    .error{color:#dc3545}
+
+    /* link styles */
+    .link{color:var(--rose-600); text-decoration:none; font-weight:600; opacity:.9}
+    .link:hover{opacity:1; text-decoration:underline}
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="logo"></div>
+    <div class="title">AskBinti</div>
+    <div class="spacer"></div>
+    <a href="/" class="link">Home</a>
+    <a href="/chat" class="link">Chat</a>
+  </div>
+
+  <div class="main">
+    <div class="card">
+      <h2>Thank you for chatting with AskBinti! 🌸</h2>
+      <p>Your feedback helps us improve. How was your experience?</p>
+
+      <div class="stars">
+        <span class="star" data-rating="1">★</span>
+        <span class="star" data-rating="2">★</span>
+        <span class="star" data-rating="3">★</span>
+        <span class="star" data-rating="4">★</span>
+        <span class="star" data-rating="5">★</span>
+      </div>
+
+      <textarea id="comment" placeholder="Any additional comments? (optional)"></textarea>
+
+      <button id="submitBtn" class="btn">Submit Feedback</button>
+
+      <div id="message" class="message"></div>
+    </div>
+  </div>
+
+  <script>
+    const stars = document.querySelectorAll('.star');
+    const submitBtn = document.getElementById('submitBtn');
+    const commentEl = document.getElementById('comment');
+    const messageEl = document.getElementById('message');
+
+    let rating = 0;
+
+    // Check if user is logged in
+    const sessionId = localStorage.getItem('session_id');
+    if (!sessionId) {
+      document.querySelector('.card').innerHTML = `
+        <h2>Please log in first</h2>
+        <p>You need to be logged in to submit feedback.</p>
+        <a href="/login" class="btn">Log In</a>
+        <br><br>
+        <a href="/register" class="link">Don't have an account? Register</a>
+      `;
+    }
+
+    // Star rating interaction
+    stars.forEach(star => {
+      star.addEventListener('click', () => {
+        rating = parseInt(star.dataset.rating);
+        updateStars();
+      });
+      star.addEventListener('mouseenter', () => {
+        const hoverRating = parseInt(star.dataset.rating);
+        highlightStars(hoverRating);
+      });
+      star.addEventListener('mouseleave', () => {
+        updateStars();
+      });
+    });
+
+    function updateStars() {
+      stars.forEach((star, index) => {
+        if (index < rating) {
+          star.classList.add('active');
+        } else {
+          star.classList.remove('active');
+        }
+      });
+    }
+
+    function highlightStars(hoverRating) {
+      stars.forEach((star, index) => {
+        if (index < hoverRating) {
+          star.classList.add('hover');
+        } else {
+          star.classList.remove('hover');
+        }
+      });
+    }
+
+    // Submit feedback
+    submitBtn.addEventListener('click', async () => {
+      if (rating === 0) {
+        showMessage('Please select a rating', 'error');
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Submitting...';
+
+      try {
+        const sessionId = localStorage.getItem('session_id');
+        const response = await fetch('/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_id: sessionId,
+            rating: rating,
+            comment: commentEl.value.trim()
+          })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          showMessage('Thank you for your feedback!', 'success');
+          setTimeout(() => {
+            window.location.href = '/';
+          }, 2000);
+        } else {
+          showMessage(data.error || 'Failed to submit feedback', 'error');
+        }
+      } catch (error) {
+        showMessage('Network error. Please try again.', 'error');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Submit Feedback';
+      }
+    });
+
+    function showMessage(text, type) {
+      messageEl.textContent = text;
+      messageEl.className = `message ${type}`;
+    }
+  </script>
+</body>
+</html>
